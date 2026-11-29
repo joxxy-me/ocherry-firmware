@@ -1,3 +1,16 @@
+# 🍒 Ocherry
+
+**Ocherry** is a demo prototype firmware for the **Ocherry Tool** (ESP32 "Cheap Yellow Display" boards), a fork of
+[Bruce](https://github.com/BruceDevices/firmware). It adds its own name, logo, boot screen and Info page on top of Bruce.
+
+- Ocherry is **not affiliated with the Bruce project**. All credit for the underlying firmware goes to the Bruce authors (see the acknowledgements below).
+- Licensed under **AGPL-3.0**, the same license as Bruce. Source code of every build is in this repository.
+- Intended for **legal and authorized security testing only**. See the disclaimer at the bottom.
+
+The text below is the original Bruce README.
+
+---
+
 ![Bruce Main Menu](./media/pictures/bruce_banner.jpg)
 
 # :shark: Bruce

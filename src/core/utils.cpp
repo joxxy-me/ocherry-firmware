@@ -1,4 +1,5 @@
 #include "utils.h"
+#include "ocherry.h"
 #include "core/wifi/wifi_common.h" //to return MAC addr
 #include "scrollableTextArea.h"
 #include <Preferences.h>
@@ -133,9 +134,14 @@ void updateTimeStr(struct tm timeInfo) {
 }
 
 void showDeviceInfo() {
-    ScrollableTextArea area = ScrollableTextArea("DEVICE INFO");
+    ScrollableTextArea area = ScrollableTextArea("INFO");
 
-    area.addLine("Bruce Version: " + String(BRUCE_VERSION));
+    area.addLine(String(OCHERRY_NAME) + " " + OCHERRY_BUILD);
+    area.addLine("Version: " + String(OCHERRY_VERSION));
+    area.addLine("Device: " + String(OCHERRY_DEVICE));
+    area.addLine("Based on Bruce " + String(BRUCE_VERSION));
+    area.addLine("License: AGPL-3.0");
+    area.addLine("");
     area.addLine("EEPROM size: " + String(EEPROMSIZE));
     area.addLine("");
     area.addLine("[MEMORY]");
