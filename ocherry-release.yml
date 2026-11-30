@@ -1,0 +1,178 @@
+name: Ocherry release
+# Builds the Ocherry firmware for both Cheap Yellow Display variants, publishes a GitHub Release and,
+# for full (non pre-) releases, redeploys the website with the new firmware and web flasher.
+# The build steps are taken from the upstream "Manual Build (Select Environment)" workflow (credits: Ninja-Jr).
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Release version, for example v10 or v1.2.0'
+        required: true
+        type: string
+      prerelease:
+        description: 'Pre-release (the website will not offer it yet)'
+        required: true
+        default: true
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build ${{ matrix.env }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: true
+      matrix:
+        env: [CYD-2432S028, CYD-2USB]
+    env:
+      SELECTED_ENV: ${{ matrix.env }}
+      RELEASE_VERSION: ${{ inputs.version }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Cache pip
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/pip
+          key: ${{ runner.os }}-pip-${{ hashFiles('**/requirements*.txt') }}
+          restore-keys: |
+            ${{ runner.os }}-pip-${{ hashFiles('**/requirements*.txt') }}
+            ${{ runner.os }}-pip-
+
+      - name: Cache PlatformIO Framework
+        uses: actions/cache@v4
+        with:
+          path: ~/.platformio
+          key: ${{ runner.os }}-platformio-${{ hashFiles('platformio.ini') }}
+          restore-keys: |
+            ${{ runner.os }}-platformio-${{ hashFiles('platformio.ini') }}
+            ${{ runner.os }}-platformio-
+
+      - name: PIO libraries cache
+        uses: actions/cache@v4
+        with:
+          path: .pio/libdeps
+          key: ${{ runner.os }}-pio-${{ env.SELECTED_ENV }}-${{ hashFiles('platformio.ini') }}
+          restore-keys: |
+            ${{ runner.os }}-pio-${{ env.SELECTED_ENV }}-${{ hashFiles('platformio.ini') }}
+            ${{ runner.os }}-pio-${{ env.SELECTED_ENV }}-
+
+      - name: Install dependencies
+        run: |
+          pip install requests esptool intelhex
+          pip install platformio
+
+      - name: Stamp the Ocherry version
+        run: |
+          if [[ ! "${RELEASE_VERSION}" =~ ^v[0-9][0-9A-Za-z._-]*$ ]]; then
+            echo "Version must look like v10 or v1.2.0"
+            exit 1
+          fi
+          sed -i "s|#define OCHERRY_VERSION .*|#define OCHERRY_VERSION \"${RELEASE_VERSION}\"|" src/core/ocherry.h
+          grep OCHERRY_VERSION src/core/ocherry.h
+
+      - name: Prepare PlatformIO file (Bruce version logic)
+        id: prepare_version
+        run: |
+          echo "Preparing PlatformIO configuration..."
+
+          # Manual builds always use commit SHA (simple and logical)
+          version="${GITHUB_SHA::7}"
+          echo "Using commit SHA: $version"
+
+          echo "VERSION=$version" >> $GITHUB_OUTPUT
+
+          # Apply version to platformio.ini (upstream method)
+          sed -i "s/-DBRUCE_VERSION=/-DBRUCE_VERSION='\"$version\"' ; /g" ./platformio.ini
+          sed -i "s/-DGIT_COMMIT_HASH='\"Homebrew\"'/!echo '-DGIT_COMMIT_HASH=\\\\\"'\$(git describe --always --dirty)'\\\\\"'/g" ./platformio.ini
+
+      - name: Run Compile
+        run: |
+          set -o pipefail
+          echo "Building environment: ${{ env.SELECTED_ENV }}"
+          platformio run -e "${{ env.SELECTED_ENV }}" | tee "build-${{ env.SELECTED_ENV }}.log"
+
+      - name: Build summary
+        run: |
+          if [[ -f "build-${{ env.SELECTED_ENV }}.log" ]]; then
+            echo "Last 75 lines of build-${{ env.SELECTED_ENV }}.log:"
+            tail -n 75 "build-${{ env.SELECTED_ENV }}.log"
+          else
+            echo "Build log not found; nothing to show."
+          fi
+
+      - name: Name the firmware file
+        run: |
+          mv "Bruce-${SELECTED_ENV}.bin" "ocherry-${SELECTED_ENV}-${RELEASE_VERSION}.bin"
+          ls -la ocherry-*.bin
+
+      - name: Upload firmware
+        uses: actions/upload-artifact@v4
+        with:
+          name: ocherry-${{ matrix.env }}
+          path: ocherry-*.bin
+          retention-days: 7
+          if-no-files-found: error
+
+  release:
+    name: Publish release
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RELEASE_VERSION: ${{ inputs.version }}
+      PRERELEASE: ${{ inputs.prerelease }}
+    steps:
+      - name: Download firmware
+        uses: actions/download-artifact@v4
+        with:
+          pattern: ocherry-*
+          merge-multiple: true
+          path: dist
+
+      - name: Checksums and release notes
+        run: |
+          (cd dist && sha256sum ocherry-*.bin | tee SHA256SUMS.txt)
+          {
+            echo "Ocherry ${RELEASE_VERSION}, a fork of [Bruce](https://github.com/BruceDevices/firmware) licensed under AGPL-3.0. Not affiliated with the Bruce project."
+            echo
+            echo "**Which file?** \`CYD-2432S028\` is for the board with one USB port, \`CYD-2USB\` for the board with two. Flash the file at address \`0x0\`, or use the web flasher on the project website."
+            echo
+            echo "SHA-256:"
+            echo '```'
+            cat dist/SHA256SUMS.txt
+            echo '```'
+            echo
+            echo "For legal and authorized security testing only."
+          } > notes.md
+
+      - name: Create the release
+        run: |
+          flags=()
+          if [ "${PRERELEASE}" = "true" ]; then flags+=(--prerelease); fi
+          gh release create "${RELEASE_VERSION}" dist/*.bin dist/SHA256SUMS.txt \
+            --title "Ocherry ${RELEASE_VERSION}" --notes-file notes.md --target "${GITHUB_SHA}" "${flags[@]}"
+
+  site:
+    name: Update the website
+    needs: release
+    if: ${{ !inputs.prerelease }}
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    uses: ./.github/workflows/ocherry-site.yml

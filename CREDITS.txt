@@ -1,0 +1,8 @@
+Ocherry website credits
+
+Ocherry is a fork of Bruce (https://github.com/BruceDevices/firmware), licensed under AGPL-3.0.
+It is not affiliated with the Bruce project.
+
+Fonts:  Chakra Petch and JetBrains Mono, SIL Open Font License 1.1 (license texts are in /fonts).
+Globe:  three.js (MIT), d3-geo (ISC), Natural Earth land data (public domain).
+Web flasher: ESP Web Tools (Apache-2.0, see flasher/LICENSE-esp-web-tools.txt) with esptool-js (MIT).

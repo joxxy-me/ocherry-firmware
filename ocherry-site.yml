@@ -1,0 +1,62 @@
+name: Ocherry site
+# Deploys the website (ocherry/site) to GitHub Pages. If a full (non pre-) release exists, its firmware and the
+# web-flasher manifests are published together with the site.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "ocherry/**"
+      - ".github/workflows/ocherry-site.yml"
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Fetch the latest full release
+        id: rel
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          mkdir -p _fw
+          if tag=$(gh release view --json tagName --jq .tagName 2>/dev/null); then
+            echo "Latest full release: ${tag}"
+            gh release download "${tag}" --dir _fw --pattern 'ocherry-*.bin'
+            echo "version=${tag}" >> "$GITHUB_OUTPUT"
+          else
+            echo "No full release yet, the site will show placeholders."
+          fi
+
+      - name: Assemble the site
+        env:
+          REL_VERSION: ${{ steps.rel.outputs.version }}
+        run: python3 ocherry/make_site.py --src ocherry/site --firmware _fw --version "${REL_VERSION}" --out _site
+
+      - name: Configure Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload site
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+      - name: Deploy
+        id: deployment
+        uses: actions/deploy-pages@v5
